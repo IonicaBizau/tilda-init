@@ -3,8 +3,79 @@
 
 const Tilda = require("tilda")
     , tildaInit = require("..")
+    , rJson = require("r-package-json")
+    , readline = require("readline")
+    , path = require("path")
     ;
 
-new Tilda(`${__dirname}/../package.json`).main(action => {
-    tildaInit(".", (err, data) => console.log(err || data))
+const useColor = process.stdout.isTTY && !process.env.NO_COLOR
+    , paint = code => str => useColor ? `\u001b[${code}m${str}\u001b[0m` : str
+    , c = { bold: paint(1), dim: paint(2), red: paint(31), green: paint(32), yellow: paint(33), cyan: paint(36) }
+    ;
+
+const ask = (rl, question, def) => new Promise(resolve => {
+    rl.question(`${c.cyan("?")} ${c.bold(question)} ${c.dim(`(${def})`)} `, answer => resolve(answer.trim() || def));
+});
+
+const fail = msg => {
+    console.error(`\n${c.red("✖")} ${msg}\n`);
+    process.exit(1);
+};
+
+new Tilda(`${__dirname}/../package.json`, {
+    options: [
+        { opts: ["y", "yes"], desc: "Use the defaults, without asking questions." }
+      , { name: "path", opts: ["p", "path"], desc: "The executable path (default: bin/<name>.js).", type: String }
+      , { opts: ["n", "no-install"], desc: "Do not install tilda." }
+    ]
+}).main(action => {
+    const dir = process.cwd();
+
+    rJson(dir, (err, pack) => {
+        if (err || !pack) {
+            fail(`No package.json found in ${dir}. Run ${c.bold("npm init")} first.`);
+        }
+
+        const interactive = process.stdin.isTTY && !action.options.yes.is_provided
+            , opts = {
+                  name: pack.name
+                , path: action.options.path.value || `bin/${pack.name}.js`
+                , install: !action.options["no-install"].is_provided
+              }
+            ;
+
+        console.log(`\n${c.bold("tilda-init")} ${c.dim("—")} set up a CLI for ${c.green(pack.name)}${interactive ? "\n" : ""}`);
+
+        const run = () => {
+            opts.onStep = msg => console.log(`${c.cyan("›")} ${msg}...`);
+            tildaInit(dir, opts, (err, res) => {
+                if (err) { return fail(err.message); }
+                const rel = path.relative(dir, res.path);
+                console.log(`\n${c.green("✔")} ${c.bold("Done!")} Your CLI is ready.\n`);
+                console.log(`  Edit it:  ${c.cyan(rel)}`);
+                console.log(`  Run it:   ${c.cyan(`./${rel} --help`)}`);
+                console.log(`  Link it:  ${c.cyan("npm link")} ${c.dim(`then run \`${res.name}\``)}\n`);
+            });
+        };
+
+        if (!interactive) { return run(); }
+
+        const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+        rl.on("SIGINT", () => { rl.close(); fail("Aborted."); });
+
+        (async () => {
+            opts.name = await ask(rl, "Command name:", opts.name);
+            if (!action.options.path.value) {
+                opts.path = `bin/${opts.name}.js`;
+            }
+            opts.path = await ask(rl, "Executable path:", opts.path);
+            const def = opts.install ? "Y/n" : "y/N"
+                , answer = await ask(rl, "Install tilda now?", def)
+                ;
+            if (answer !== def) { opts.install = /^y/i.test(answer); }
+            rl.close();
+            console.log();
+            run();
+        })();
+    });
 });
