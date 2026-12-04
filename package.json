@@ -11,7 +11,7 @@
     "applications"
   ],
   "license": "MIT",
-  "version": "2.0.8",
+  "version": "3.0.0",
   "main": "lib/index.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1"
